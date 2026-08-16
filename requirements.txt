@@ -1,0 +1,6 @@
+pillow>=10
+numpy
+opencv-python-headless
+potracer
+fonttools>=4.40
+reportlab
