@@ -6,6 +6,13 @@
     py asp.py tarefa5 pdf        # entrega: JPEGs por pagina + PDF unico
     py asp.py caminho\\arquivo.md jpeg
 
+Sai sem pauta (folha limpa). Para gerar com as linhas de caderno:
+
+    py asp.py tarefa5 pdf --pauta
+
+Qualquer outra opcao do md_para_imagem.py pode ser passada do mesmo jeito,
+depois do modo (por exemplo --tamanho 38 ou --sublinhar).
+
 O nome sem caminho e procurado em <pasta ASP>\\Respostas_md_*\\.
 """
 import glob, os, subprocess, sys
@@ -31,12 +38,19 @@ def main():
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
         sys.exit(__doc__)
     md = achar_md(sys.argv[1])
-    modo = (sys.argv[2] if len(sys.argv) > 2 else "jpeg").lower()
+    resto = sys.argv[2:]
+    # o modo e opcional: se vier uma opcao no lugar dele, vale o padrao jpeg
+    if resto and not resto[0].startswith("-"):
+        modo, extras = resto[0].lower(), resto[1:]
+    else:
+        modo, extras = "jpeg", resto
     script = os.path.join(HERE, "md_para_imagem.py")
     if modo in ("pdf", "entrega"):
         cmd = [sys.executable, script, md, "--entrega"]
     else:
         cmd = [sys.executable, script, md, "--saida", mpi.pasta_entrega(md)]
+    # folha limpa por padrao; --pauta entre os extras tem prioridade
+    cmd += ["--sem-pauta"] + extras
     raise SystemExit(subprocess.call(cmd))
 
 

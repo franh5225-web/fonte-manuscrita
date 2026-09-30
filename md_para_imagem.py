@@ -113,7 +113,9 @@ def parse_math(s):
         elif s[i] == "_" and i + 1 < len(s):
             flush(); tok, i = _token(s, i + 1); nos.append(("sub", parse_math(tok)))
         elif s[i] == "^" and i + 1 < len(s):
-            flush(); tok, i = _token(s, i + 1); nos.append(("sup", parse_math(tok)))
+            flush(); tok, i = _token(s, i + 1)
+            # ^* e o conjugado: o asterisco fica literal, nao vira ponto
+            nos.append(("sup", [("txt", "*")] if tok == "*" else parse_math(tok)))
         elif s[i] == "*":
             flush(); nos.append(("dot",)); i += 1
         else:
@@ -378,6 +380,44 @@ def renderizar(md_texto, cfg):
         if sublinha:
             p.d.line([(ini, p.y + 8), (x, p.y + 8)], fill=cfg["cor_tinta"], width=3)
 
+    def altura_paragrafo(tokens, escala=1.0, indent=0):
+        """Mede quantas linhas o paragrafo vai ocupar, sem desenhar nada
+        (mesma logica de quebra de linha de escrever(), so medindo)."""
+        px = cfg["tamanho"] * escala
+        p = paginas[-1]
+        x = cfg["margem_px"] + indent
+        x_max = cfg["tam_px"][0] - cfg["margem_px"]
+        linhas = 1
+        for texto, negrito in tokens:
+            texto = texto.replace("→", "->").replace("⇒", "=>")
+            texto = _ang_auto(texto)
+            texto = _proteger_espacos(texto)
+            for palavra in re.split(r"(\s+)", texto):
+                if not palavra:
+                    continue
+                palavra = palavra.replace("\x00", " ")
+                if palavra.isspace():
+                    x += p.d.textlength(" " * len(palavra), font=tip.F(px))
+                    continue
+                nos = parse_math(palavra)
+                w = tip.desenhar(p.im, p.d, nos, x, p.y, px, negrito, tinta=False)
+                if x + w > x_max:
+                    linhas += 1
+                    x = cfg["margem_px"] + indent
+                x += w
+        return linhas
+
+    def paragrafo_cabe_inteiro(tokens):
+        """Se o paragrafo cabe inteiro numa pagina (nova ou atual) mas NAO cabe
+        no espaco restante da pagina atual, forca quebra de pagina ANTES de
+        escrever - evita paragrafo cortado no meio entre paginas."""
+        n_linhas = altura_paragrafo(tokens)
+        altura_nec = n_linhas * cfg["pitch"]
+        altura_util = (cfg["tam_px"][1] - cfg["margem_px"]) - (cfg["margem_px"] + cfg["pitch"])
+        espaco_restante = (cfg["tam_px"][1] - cfg["margem_px"]) - paginas[-1].y
+        if altura_nec <= altura_util and altura_nec > espaco_restante:
+            paginas.append(Pagina(cfg, len(paginas) + 1))
+
     # une linhas consecutivas de um mesmo paragrafo
     logicas, buf = [], []
     ESTRUT = re.compile(r"^(\s*)([-*]\s|\d+\.\s|#{1,3}\s|>|```)")
@@ -431,7 +471,11 @@ def renderizar(md_texto, cfg):
                                fill=(150, 150, 150), width=4)
             nova_linha()
             continue
-        escrever(tokenizar(crua))
+        toks_par = tokenizar(crua)
+        # 2026-08-30: paragrafo_cabe_inteiro() desativada a pedido do Francisco
+        # ("pode deixar que os paragrafos se quebrem entre as paginas") -- a
+        # funcao continua definida acima, caso ele peca para reativar depois.
+        escrever(toks_par)
         nova_linha()
     return [p.im for p in paginas]
 
@@ -444,7 +488,7 @@ def main():
     ap.add_argument("--tamanho", type=int, default=34, help="tamanho da letra (px)")
     ap.add_argument("--dpi", type=int, default=150)
     ap.add_argument("--pauta", action="store_true",
-                    help="linhas de caderno (ligado por padrao; mantido por compatibilidade)")
+                    help="liga as linhas de caderno; tem prioridade sobre --sem-pauta")
     ap.add_argument("--sem-pauta", action="store_true",
                     help="desliga as linhas de caderno")
     ap.add_argument("--sublinhar", action="store_true",
@@ -461,7 +505,7 @@ def main():
         "tam_px": (int(A4_MM[0] / 25.4 * args.dpi), int(A4_MM[1] / 25.4 * args.dpi)),
         "margem_px": int(20 / 25.4 * args.dpi),
         "pitch": int(args.tamanho * 1.55),
-        "pauta": not args.sem_pauta,
+        "pauta": args.pauta or not args.sem_pauta,
         "sublinhar": args.sublinhar,
         "cor_papel": (253, 251, 244),
         "cor_tinta": (28, 28, 70),
